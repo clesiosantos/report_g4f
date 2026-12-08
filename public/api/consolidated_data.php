@@ -1,8 +1,7 @@
 <?php
-// Acesso ao consolidado por gerencia: perfis 4 e 11, com escopo global por gerencia.
+// Acesso global ao RDA individual e consolidado: perfis 4 e 11.
 function rda_group_scope(array $actor): string {
-    if (report_is_super_admin($actor)) return 'ALL';
-    if ((int)($actor['profile_id'] ?? 0) === 11) return '11:' . $actor['id'];
+    if (report_has_global_rda_access($actor)) return 'ALL';
     report_error(403, 'Perfil nao autorizado para consolidacao.');
 }
 
@@ -28,9 +27,6 @@ function rda_group_members(PDO $pdo, array $actor, int $group = 0): array {
 // EXISTS evita duplicar pessoas com mais de um vinculo ou perfil.
 function rda_all_members(PDO $pdo, array $actor): array {
     rda_group_scope($actor);
-    $scope = report_is_super_admin($actor) ? '' : "AND (u.id = ? OR EXISTS (
-        SELECT 1 FROM glpi_plugin_fields_useragrupamentos a
-        WHERE a.items_id = u.id AND a.itemtype = 'User' AND a.users_id_prepostofield = ?))";
     $stmt = $pdo->prepare("SELECT u.id,
         COALESCE(NULLIF(TRIM(CONCAT_WS(' ', u.firstname, u.realname)), ''), u.name) AS name,
         u.is_active
@@ -42,8 +38,8 @@ function rda_all_members(PDO $pdo, array $actor): array {
               JOIN glpi_plugin_fields_gerencialotaofielddropdowns g
                 ON g.id = p.plugin_fields_gerencialotaofielddropdowns_id
               WHERE p.items_id = u.id AND p.itemtype = 'User' AND g.id > 0))
-        $scope ORDER BY name, u.id");
-    $stmt->execute($scope ? [$actor['id'], $actor['id']] : []);
+        ORDER BY name, u.id");
+    $stmt->execute();
     return $stmt->fetchAll();
 }
 
@@ -78,14 +74,13 @@ function rda_group_find(PDO $pdo, string $code): ?array {
     return ['snapshot'=>$s, 'sha256'=>$row['sha256'], 'hash_conteudo'=>$row['hash_conteudo'], 'revision'=>(int)$v['revision'], 'latest_revision'=>(int)$v['latest_revision']];
 }
 
-// Mantem o escopo do consolidado geral legado (ID 0).
+// Novas emissoes compartilham o escopo ALL, inclusive ID 0.
 function rda_group_effective_scope(array $actor, int $group): string {
-    $scope = rda_group_scope($actor);
-    return $group > 0 ? 'ALL' : $scope;
+    return rda_group_scope($actor);
 }
 
 // Autoriza a emissao individual apenas dentro de uma gerencia real.
-// Nao altera a autorizacao individual padrao do Portal.
+// Valida a associacao para emissoes em contexto de gerencia.
 function rda_group_can_issue_member(PDO $pdo, array $actor, int $group, int $target): bool {
     if ($group <= 0 || !in_array((int)($actor['profile_id'] ?? 0), [4,11], true)) return false;
     $stmt = $pdo->prepare("SELECT 1 FROM glpi_plugin_fields_useragrupamentos p
@@ -97,15 +92,9 @@ function rda_group_can_issue_member(PDO $pdo, array $actor, int $group, int $tar
 }
 
 function rda_group_can_read(PDO $pdo, array $actor, array $record): bool {
-    $scope = rda_group_scope($actor);
-    $s = $record['snapshot'];
-    // As emissoes completas por gerencia sao compartilhadas entre os perfis autorizados.
-    // Snapshots parciais antigos e consolidado geral preservam a regra anterior.
-    if ((int)$s['group_id'] > 0 && $s['scope'] === 'ALL') return true;
-    if ($scope !== 'ALL' && $scope !== $s['scope']) return false;
-    foreach ($s['items'] as $item) {
-        if (!report_can_view($pdo, $actor, (int)$item['user_id'])) return false;
-    }
+    // A permissao global permite consultar snapshots historicos, inclusive parciais.
+    // O escopo gravado e o hash permanecem intactos.
+    rda_group_scope($actor);
     return true;
 }
 

@@ -106,7 +106,7 @@ export default function ConsolidatedRDA() {
         <label className="space-y-1"><span className="block font-semibold">Competência</span><select className="border rounded p-2 w-full" value={period} disabled={busy} onChange={e=>{setPeriod(e.target.value);setPage(1);}}>{periods.map(p=><option key={p}>{p}</option>)}</select></label>
         <label className="space-y-1"><span className="block font-semibold">Gerência de lotação</span><select className="border rounded p-2 w-full" value={group} disabled={busy} onChange={e=>{setGroup(Number(e.target.value));setPage(1);}}>{groups.map(g=><option key={g.id} value={g.id}>{decodeGlpiLabel(g.name)}{g.id===0?' — PDF único':''} ({g.count})</option>)}</select></label>
       </div>
-      {group===0&&<p className="text-sm text-slate-700 border rounded p-3">{user?.profile_id===4?'Consolidado geral: todos os colaboradores das gerências e perfis operacionais, inclusive sem lotação.':'Consolidado geral: todos os colaboradores sob sua responsabilidade, de qualquer gerência.'}</p>}
+      {group===0&&<p className="text-sm text-slate-700 border rounded p-3">Consolidado geral: todos os colaboradores das gerências e perfis operacionais, inclusive sem lotação.</p>}
       {group>0&&<p className="text-sm text-slate-700 border rounded p-3">Gerência completa: inclui todos os colaboradores vinculados, mesmo sem atividades ou com outro preposto responsável.</p>}
       {error&&<p role="alert" className="text-red-700">{error}</p>}
       {loading?<p>Carregando colaboradores...</p>:<div className="border rounded p-4">
@@ -119,7 +119,7 @@ export default function ConsolidatedRDA() {
       {batchMode&&<section className="border rounded p-4 space-y-3">
         <h2 className="font-bold">Relatórios separados por gerência</h2>
         <p className="text-sm">{files.length} relatórios registrados · {failures.length} falhas{busy?' · em processamento':' · processamento encerrado'}</p>
-        <p className="text-sm text-slate-600">Abra cada relatório e use Imprimir / salvar PDF. Cada gerência possui código próprio e nome sugerido para o arquivo. O lote não inclui pessoas sem gerência cadastrada; elas continuam disponíveis no consolidado geral, conforme o escopo desse relatório.</p>
+        <p className="text-sm text-slate-600">Abra cada relatório e use Imprimir / salvar PDF. Cada gerência possui código próprio e nome sugerido para o arquivo. O lote não inclui pessoas sem gerência cadastrada; elas continuam disponíveis no consolidado geral.</p>
         {files.map(f=><div key={f.id} className="border rounded p-3 flex flex-wrap justify-between gap-2 text-sm"><div><b>{f.name}</b> · V{f.revision} · {f.count} colaboradores<br/>{f.period}</div><Link className="text-blue-700 underline" to={'/consolidado/print?code='+f.code} target="_blank" rel="noopener noreferrer">Abrir / salvar PDF</Link></div>)}
         {failures.map(f=><p key={f.name} className="text-sm text-red-700">{f.name}: {f.error}</p>)}
         {!busy&&failures.length>0&&<p className="text-sm">É possível repetir a geração; os documentos sem alterações reutilizam os códigos existentes.</p>}

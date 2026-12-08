@@ -36,14 +36,14 @@ try {
             $page = filter_var($_GET['page'] ?? 1,FILTER_VALIDATE_INT,['options'=>['min_range'=>1,'max_range'=>100000]]);
             if (!$page) report_error(400,'Pagina invalida.');
             $offset = ($page-1)*20;
-            $legacy = rda_group_scope($actor);
-            $stmt = $pdo->prepare("SELECT codigo, emitido_em_utc, id FROM rda_consolidados WHERE gerencia_id=? AND competencia=? AND escopo IN (?,?) ORDER BY id DESC LIMIT 21 OFFSET $offset");
-            $stmt->execute([$group,$period,$scope,$legacy]);
+            // Inclui emissoes globais e parciais antigas sem alterar seus escopos.
+            $stmt = $pdo->prepare("SELECT codigo, emitido_em_utc, id FROM rda_consolidados WHERE gerencia_id=? AND competencia=? ORDER BY id DESC LIMIT 21 OFFSET $offset");
+            $stmt->execute([$group,$period]);
             $rows=$stmt->fetchAll();
             $items=[];
             foreach (array_slice($rows,0,20) as $row) {
                 $r=rda_group_find($pdo,$row['codigo']);
-                // Historico nao revela composicoes cuja autorizacao foi revogada.
+                // O acesso ao historico exige perfil global autorizado.
                 if(rda_group_can_read($pdo,$actor,$r)) $items[]=['code'=>$row['codigo'],'issued_at'=>$r['snapshot']['issued_at'],'revision'=>$r['revision'],'latest_revision'=>$r['latest_revision'],'count'=>count($r['snapshot']['items']),'partial'=>$r['snapshot']['scope']!=='ALL'];
             }
             echo json_encode(['items'=>$items,'has_more'=>count($rows)>20]);

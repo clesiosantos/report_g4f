@@ -3,7 +3,7 @@ require_once __DIR__ . '/auth.php';
 report_method('GET');
 require_once __DIR__ . '/db.php';
 $actor = report_actor($pdo);
-$isAdmin = report_is_super_admin($actor);
+$isAdmin = report_has_global_rda_access($actor);
 $column = report_manager_column($actor);
 if (!$isAdmin && $column === null) report_error(403, 'Acesso negado.');
 $managerId = (int)$actor['id'];
@@ -12,13 +12,13 @@ if (isset($_GET['manager_id']) && filter_var($_GET['manager_id'], FILTER_VALIDAT
 }
 
 try {
-    // O administrador consulta todos os usuarios nao excluidos, inclusive inativos.
-    // Os demais gestores continuam limitados ao vinculo registrado no GLPI.
+    // Super-Admin e Preposto consultam todos os usuarios nao excluidos, inclusive inativos.
+    // O Lider continua limitado ao vinculo registrado no GLPI.
     $scope = $isAdmin ? '' : "AND EXISTS (SELECT 1 FROM glpi_plugin_fields_useragrupamentos a WHERE a.items_id = u.id AND a.itemtype = 'User' AND a.$column = ?)";
     $sql = "
         SELECT 
             u.id, 
-            CONCAT(IFNULL(u.firstname, ''), ' ', IFNULL(u.realname, '')) as name,
+            COALESCE(NULLIF(TRIM(CONCAT_WS(' ', u.firstname, u.realname)), ''), u.name) as name,
             u.name as username,
             MAX(p.chavecolaboradorfield) AS chave,
             MAX(pr.name) AS profile,

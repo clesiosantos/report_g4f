@@ -57,6 +57,11 @@ function report_is_super_admin(array $actor): bool {
     return (int)($actor['profile_id'] ?? 0) === 4;
 }
 
+// Permissao global exclusivamente no Portal RDA, sem alterar perfis do GLPI.
+function report_has_global_rda_access(array $actor): bool {
+    return in_array((int)($actor['profile_id'] ?? 0), [4, 11], true);
+}
+
 function report_manager_column(array $actor): ?string {
     return match ((int)$actor['profile_id']) {
         10 => 'users_id_liderfield',
@@ -67,7 +72,7 @@ function report_manager_column(array $actor): ?string {
 
 function report_can_view(PDO $pdo, array $actor, int $target): bool {
     if ((int)$actor['id'] === $target) return true;
-    if (report_is_super_admin($actor)) {
+    if (report_has_global_rda_access($actor)) {
         $stmt = $pdo->prepare('SELECT 1 FROM glpi_users WHERE id = ? AND is_deleted = 0 LIMIT 1');
         $stmt->execute([$target]);
         return (bool)$stmt->fetchColumn();

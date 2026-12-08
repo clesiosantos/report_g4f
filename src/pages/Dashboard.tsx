@@ -32,7 +32,8 @@ const Dashboard = () => {
   const navigate = useNavigate();
 
   const isSuperAdmin = user?.profile_id === 4;
-  const isManager = isSuperAdmin || user?.profile_id === 10 || user?.profile_id === 11;
+  const hasGlobalRdaAccess = isSuperAdmin || user?.profile_id === 11;
+  const isManager = hasGlobalRdaAccess || user?.profile_id === 10;
 
   useEffect(() => {
     if (user) document.title = `Dashboard RDA - ${user.name}`;
@@ -132,7 +133,7 @@ const Dashboard = () => {
           <h1 className="text-xl font-bold text-slate-800">Portal RDA</h1>
         </div>
         <div className="flex items-center gap-4">
-          {(isSuperAdmin || user?.profile_id === 11) && <Button variant="outline" onClick={() => navigate("/consolidado?" + new URLSearchParams({ period: selectedPeriod }))}>RDA por Gerência</Button>}
+          {hasGlobalRdaAccess && <Button variant="outline" onClick={() => navigate("/consolidado?" + new URLSearchParams({ period: selectedPeriod }))}>RDA por Gerência</Button>}
           <Button variant="outline" onClick={() => navigate("/validar")}>Validar RDA</Button>
           <div className="text-right hidden sm:block">
             <p className="text-sm font-bold text-slate-900">{user.name}</p>
@@ -163,7 +164,7 @@ const Dashboard = () => {
 
               {isManager && (
                 <div className="space-y-2 flex-1 w-full">
-                  <Label className="flex items-center gap-2 text-slate-600 font-semibold"><Users className="w-4 h-4" /> {isSuperAdmin ? 'Todos os colaboradores' : 'Equipe / Colaborador'}</Label>
+                  <Label className="flex items-center gap-2 text-slate-600 font-semibold"><Users className="w-4 h-4" /> {hasGlobalRdaAccess ? 'Todos os colaboradores' : 'Equipe / Colaborador'}</Label>
                   <Select value={selectedColaborador?.id.toString()} onValueChange={(id) => {
                     const colab = subordinates.find(s => s.id === parseInt(id)) || (id === user.id.toString() ? user : null);
                     if (colab) { setSelectedColaborador(colab); loadData(selectedPeriod, colab.id); }
