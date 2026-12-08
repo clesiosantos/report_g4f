@@ -27,7 +27,14 @@ try {
     $target = filter_var($input['user_id'] ?? null, FILTER_VALIDATE_INT, ['options' => ['min_range' => 1]]);
     $period = is_string($input['period'] ?? null) ? trim($input['period']) : '';
     if (!$target || $period === '' || strlen($period) > 255) report_error(400, 'Periodo e colaborador obrigatorios.');
-    if (!report_can_view($pdo, $actor, $target)) report_error(403, 'Acesso negado.');
+    // O contexto consolidado permite emitir apenas membros da gerencia informada.
+    // As rotas individuais, historico e reimpressao continuam com a regra original.
+    if (array_key_exists('group_id', $input)) {
+        $group = filter_var($input['group_id'], FILTER_VALIDATE_INT, ['options'=>['min_range'=>1]]);
+        if (!$group) report_error(400, 'Gerencia invalida.');
+        require_once __DIR__ . '/consolidated_data.php';
+        if (!rda_group_can_issue_member($pdo,$actor,$group,$target)) report_error(403, 'Acesso negado a gerencia ou colaborador.');
+    } elseif (!report_can_view($pdo, $actor, $target)) report_error(403, 'Acesso negado.');
     $stmt = $pdo->prepare('SELECT periodo FROM calendario WHERE periodo = ? ORDER BY data LIMIT 1');
     $stmt->execute([$period]);
     $period = $stmt->fetchColumn();

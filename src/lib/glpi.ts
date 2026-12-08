@@ -70,7 +70,7 @@ export interface RDAGroupSnapshot {
   issued_at: string; issuer: { name: string; username: string; profile: string }; items: RDAGroupItem[];
 }
 export interface RDAGroupRecord { snapshot: RDAGroupSnapshot; sha256: string; revision: number; latest_revision: number; reused?: boolean }
-export interface RDAGroupHistory { items: {code: string; issued_at: string; revision: number; latest_revision: number; count: number}[]; has_more: boolean }
+export interface RDAGroupHistory { items: {code: string; issued_at: string; revision: number; latest_revision: number; count: number; partial?: boolean}[]; has_more: boolean }
 
 const api = `${import.meta.env.BASE_URL}api/`;
 async function rdaResponse<T>(response: Response): Promise<T> {
@@ -86,6 +86,9 @@ export const glpiService = {
   },
   async issueGroup(group: number, period: string, codes: Record<string,string>): Promise<RDAGroupRecord> {
     return rdaResponse(await fetch(api + 'consolidated.php', { method: 'POST', headers: {'Content-Type':'application/json'}, body: JSON.stringify({group_id:group,period,codes}) }));
+  },
+  async getGroupIndividual(code: string, individualCode: string): Promise<RDARecord> {
+    return rdaResponse(await fetch(api + 'consolidated.php?' + new URLSearchParams({code, individual_code: individualCode})));
   },
   async getGroupRDA(code: string): Promise<RDAGroupRecord> {
     return rdaResponse(await fetch(api + 'consolidated.php?' + new URLSearchParams({code})));
@@ -110,10 +113,10 @@ export const glpiService = {
     }));
   },
 
-  async issueRDA(userId: number, period: string, location: string): Promise<RDARecord> {
+  async issueRDA(userId: number, period: string, location: string, groupId?: number): Promise<RDARecord> {
     return rdaResponse<RDARecord>(await fetch(api + 'issue.php', {
       method: 'POST', headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({ user_id: userId, period, location })
+      body: JSON.stringify({ user_id: userId, period, location, ...(groupId === undefined ? {} : {group_id: groupId}) })
     }));
   },
   async getRDA(code: string): Promise<RDARecord> {

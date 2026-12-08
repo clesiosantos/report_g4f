@@ -1,5 +1,5 @@
 <?php
-// Acesso ao consolidado usa o mesmo escopo individual, nunca o filtro do navegador.
+// Acesso ao consolidado por gerencia: perfis 4 e 11, com escopo global por gerencia.
 function rda_group_scope(array $actor): string {
     if (report_is_super_admin($actor)) return 'ALL';
     if ((int)($actor['profile_id'] ?? 0) === 11) return '11:' . $actor['id'];
@@ -8,8 +8,6 @@ function rda_group_scope(array $actor): string {
 
 function rda_group_members(PDO $pdo, array $actor, int $group = 0): array {
     rda_group_scope($actor);
-    $column = report_manager_column($actor);
-    $scope = report_is_super_admin($actor) ? '' : " AND (p.$column = ? OR u.id = ?)";
     $filter = $group > 0 ? ' AND g.id = ?' : '';
     $stmt = $pdo->prepare("SELECT DISTINCT g.id AS group_id, g.name AS group_name, u.id,
         COALESCE(NULLIF(TRIM(CONCAT_WS(' ', u.firstname, u.realname)), ''), u.name) AS name,
@@ -18,9 +16,8 @@ function rda_group_members(PDO $pdo, array $actor, int $group = 0): array {
         JOIN glpi_users u ON u.id = p.items_id
         JOIN glpi_plugin_fields_gerencialotaofielddropdowns g ON g.id = p.plugin_fields_gerencialotaofielddropdowns_id
         WHERE p.itemtype = 'User' AND u.is_deleted = 0 AND u.id > 0 AND g.id > 0
-        $scope $filter ORDER BY g.name, name, u.id");
-    $params = $scope ? [$actor['id'], $actor['id']] : [];
-    if ($group > 0) $params[] = $group;
+        $filter ORDER BY g.name, name, u.id");
+    $params = $group > 0 ? [$group] : [];
     $stmt->execute($params);
     return $stmt->fetchAll();
 }
@@ -81,12 +78,39 @@ function rda_group_find(PDO $pdo, string $code): ?array {
     return ['snapshot'=>$s, 'sha256'=>$row['sha256'], 'hash_conteudo'=>$row['hash_conteudo'], 'revision'=>(int)$v['revision'], 'latest_revision'=>(int)$v['latest_revision']];
 }
 
-function rda_group_authorize(PDO $pdo, array $actor, array $record): void {
+// Mantem o escopo do consolidado geral legado (ID 0).
+function rda_group_effective_scope(array $actor, int $group): string {
     $scope = rda_group_scope($actor);
-    if ($scope !== 'ALL' && $scope !== $record['snapshot']['scope']) report_error(403, 'Acesso negado ao consolidado.');
-    foreach ($record['snapshot']['items'] as $item) {
-        if (!report_can_view($pdo, $actor, (int)$item['user_id'])) report_error(403, 'Acesso negado a um dos colaboradores.');
+    return $group > 0 ? 'ALL' : $scope;
+}
+
+// Autoriza a emissao individual apenas dentro de uma gerencia real.
+// Nao altera a autorizacao individual padrao do Portal.
+function rda_group_can_issue_member(PDO $pdo, array $actor, int $group, int $target): bool {
+    if ($group <= 0 || !in_array((int)($actor['profile_id'] ?? 0), [4,11], true)) return false;
+    $stmt = $pdo->prepare("SELECT 1 FROM glpi_plugin_fields_useragrupamentos p
+        JOIN glpi_users u ON u.id = p.items_id
+        JOIN glpi_plugin_fields_gerencialotaofielddropdowns g ON g.id = p.plugin_fields_gerencialotaofielddropdowns_id
+        WHERE p.itemtype = 'User' AND u.is_deleted = 0 AND u.id = ? AND g.id = ? LIMIT 1");
+    $stmt->execute([$target, $group]);
+    return (bool)$stmt->fetchColumn();
+}
+
+function rda_group_can_read(PDO $pdo, array $actor, array $record): bool {
+    $scope = rda_group_scope($actor);
+    $s = $record['snapshot'];
+    // As emissoes completas por gerencia sao compartilhadas entre os perfis autorizados.
+    // Snapshots parciais antigos e consolidado geral preservam a regra anterior.
+    if ((int)$s['group_id'] > 0 && $s['scope'] === 'ALL') return true;
+    if ($scope !== 'ALL' && $scope !== $s['scope']) return false;
+    foreach ($s['items'] as $item) {
+        if (!report_can_view($pdo, $actor, (int)$item['user_id'])) return false;
     }
+    return true;
+}
+
+function rda_group_authorize(PDO $pdo, array $actor, array $record): void {
+    if (!rda_group_can_read($pdo, $actor, $record)) report_error(403, 'Acesso negado ao consolidado.');
 }
 function rda_group_event(PDO $pdo, array $actor, string $code, string $event): void {
     $issuer = rda_person($pdo, (int)$actor['id']);

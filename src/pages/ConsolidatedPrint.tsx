@@ -14,6 +14,7 @@ export default function ConsolidatedPrint(){
   const [error,setError]=useState('');
   const [ready,setReady]=useState(false);
   const [printing,setPrinting]=useState(false);
+  const [printError,setPrintError]=useState('');
   useEffect(()=>{
     let active=true;setBatch(null);setRecords([]);setError('');setReady(false);
     async function load(){
@@ -24,7 +25,7 @@ export default function ConsolidatedPrint(){
         const loaded:RDARecord[]=[];
         for(const item of b.snapshot.items){
           if(!active)return;
-          const r=await glpiService.getRDA(item.code);
+          const r=await glpiService.getGroupIndividual(code,item.code);
           if(r.sha256!==item.sha256)throw new Error('Integridade individual divergente.');
           if(!active)return;
           loaded.push(r);setRecords([...loaded]);
@@ -34,6 +35,14 @@ export default function ConsolidatedPrint(){
     }
     if(allowed) load();return()=>{active=false;};
   },[code,allowed]);
+  useEffect(()=>{
+    if(!batch)return;
+    const previous=document.title;
+    const s=batch.snapshot;
+    const slug=(value:string)=>decodeGlpiLabel(value).normalize('NFD').replace(/[\u0300-\u036f]/g,'').replace(/[^a-zA-Z0-9_-]+/g,'_').replace(/^_+|_+$/g,'');
+    document.title='RDA_'+slug(s.period)+'_'+slug(s.group_name)+'_G'+s.group_id+'_V'+batch.revision;
+    return()=>{document.title=previous;};
+  },[batch]);
   if(!allowed)return <main className="p-8">Perfil não autorizado. <Link to="/dashboard">Voltar</Link></main>;
   if(!ready||!batch||error)return <main className="p-8 space-y-3"><Link to="/consolidado">Voltar</Link>{error?<p role="alert" className="text-red-700">{error}</p>:<p>Carregando relatórios: {records.length} de {batch?.snapshot.items.length ?? '...'}</p>}</main>;
   const s=batch.snapshot;
@@ -42,9 +51,9 @@ export default function ConsolidatedPrint(){
   const withTickets=s.items.filter(i=>i.ticket_count>0).length;
   const requestPrint=async()=>{
     if(printing)return;
-    setPrinting(true);
+    setPrinting(true);setPrintError('');
     try{await glpiService.registerGroupReprint(code);window.print();}
-    catch(e){setError(e instanceof Error?e.message:'Falha na impressão.');}
+    catch(e){setPrintError(e instanceof Error?e.message:'Falha na impressão.');}
     finally{setPrinting(false);}
   };
   return <main className="bg-white text-slate-900 p-8 print:p-0">
@@ -76,6 +85,7 @@ export default function ConsolidatedPrint(){
       <tbody>{s.items.map((i,n)=><tr className="rda-index-row" key={i.code}><td className="p-2">{n+1}</td><td className="p-2">{i.name}</td>{general&&<td className="p-2">{decodeGlpiLabel(i.gerencia)||"Não informada"}</td>}<td className="p-2 text-center">{i.revision}</td><td className="p-2 text-center">{i.ticket_count}</td></tr>)}</tbody></table>
     </section>
     {records.map(r=><section className="rda-new-page mt-8 print:mt-0" key={r.snapshot.code}><RDADocument record={r}/></section>)}
+    {printError&&<p role="alert" className="no-print text-red-700">{printError}</p>}
     <div className="no-print fixed bottom-4 left-0 right-0 flex justify-center gap-4"><Link className="bg-white border rounded px-4 py-3" to="/consolidado">Voltar</Link><button disabled={printing} onClick={requestPrint} className="bg-blue-700 text-white rounded px-4 py-3">{printing?'Registrando...':'Imprimir / salvar PDF consolidado'}</button></div>
   </main>;
 }
