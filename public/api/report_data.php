@@ -62,11 +62,13 @@ function rda_person(PDO $pdo, int $id): array {
         COALESCE((SELECT e.email FROM glpi_useremails e WHERE e.users_id = u.id ORDER BY e.is_default DESC, e.id LIMIT 1), '') AS email,
         COALESCE(p.chavecolaboradorfield, '') AS chave,
         COALESCE(pr.name, '') AS profile, COALESCE(en.name, '') AS entidade,
-        COALESCE(fc_manager_users(u.id), '') AS gerencia,
+        COALESCE(NULLIF(TRIM(lot.gerencia), ''), TRIM(fc_manager_users(u.id)), '') AS gerencia,
+        COALESCE(TRIM(lot.localizacao_fisica), '') AS localizacao_fisica,
         COALESCE(NULLIF(TRIM(CONCAT_WS(' ', l.firstname, l.realname)), ''), l.name, '') AS lider,
         COALESCE(NULLIF(TRIM(CONCAT_WS(' ', pp.firstname, pp.realname)), ''), pp.name, '') AS preposto,
         COALESCE(pp.id, 0) AS preposto_id
         FROM glpi_users u
+        LEFT JOIN rda_lotacoes lot ON lot.users_id = u.id
         LEFT JOIN glpi_plugin_fields_useragrupamentos p ON p.items_id = u.id AND p.itemtype = 'User'
         LEFT JOIN glpi_users l ON l.id = p.users_id_liderfield AND l.id > 0
         LEFT JOIN glpi_users pp ON pp.id = p.users_id_prepostofield AND pp.id > 0
@@ -136,3 +138,4 @@ function rda_event(PDO $pdo, string $code, string $event, array $actor, array $i
     $stmt->execute([$code, $event, $actor['id'], $issuer['username'], $issuer['name'] ?: $issuer['username'],
         $actor['profile'], $_SERVER['REMOTE_ADDR'] ?? '', mb_substr($_SERVER['HTTP_USER_AGENT'] ?? '', 0, 500), $location]);
 }
+

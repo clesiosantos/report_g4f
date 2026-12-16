@@ -15,6 +15,7 @@ try {
     // Super-Admin e Preposto consultam todos os usuarios nao excluidos, inclusive inativos.
     // O Lider continua limitado ao vinculo registrado no GLPI.
     $scope = $isAdmin ? '' : "AND EXISTS (SELECT 1 FROM glpi_plugin_fields_useragrupamentos a WHERE a.items_id = u.id AND a.itemtype = 'User' AND a.$column = ?)";
+    $excludeSelf = $isAdmin ? '' : 'AND u.id <> ?';
     $sql = "
         SELECT 
             u.id, 
@@ -24,10 +25,12 @@ try {
             MAX(pr.name) AS profile,
             MAX(e.email) AS email,
             MAX(en.name) AS entidade,
-            fc_manager_users(u.id) AS gerencia,
+            COALESCE(NULLIF(TRIM(MAX(lot.gerencia)), ''), TRIM(fc_manager_users(u.id)), '') AS gerencia,
+            COALESCE(TRIM(MAX(lot.localizacao_fisica)), '') AS localizacao_fisica,
             fc_leader_prepost(u.id, 1) AS lider,
             fc_leader_prepost(u.id, 2) AS preposto
         FROM glpi_users u
+        LEFT JOIN rda_lotacoes lot ON lot.users_id = u.id
         LEFT JOIN glpi_useremails e ON (e.users_id = u.id AND e.is_default = 1)
         LEFT JOIN glpi_plugin_fields_useragrupamentos p ON (p.items_id = u.id AND p.itemtype = 'User')
         LEFT JOIN glpi_profiles_users pu ON (pu.users_id = u.id)
@@ -35,14 +38,14 @@ try {
         LEFT JOIN glpi_entities en ON (en.id = pu.entities_id)
         WHERE u.id > 0
         $scope
-        AND u.id <> ?
+        $excludeSelf
         AND u.is_deleted = 0
-        GROUP BY u.id, name, username, gerencia, lider, preposto
+        GROUP BY u.id, name, username, lider, preposto
         ORDER BY u.firstname ASC
     ";
 
     $stmt = $pdo->prepare($sql);
-    $stmt->execute($isAdmin ? [$managerId] : [$managerId, $managerId]);
+    $stmt->execute($isAdmin ? [] : [$managerId, $managerId]);
     $results = $stmt->fetchAll();
     foreach ($results as &$row) $row['id'] = (int)$row['id'];
     unset($row);

@@ -23,6 +23,7 @@ export interface GLPIUser {
   chave: string;     
   email: string;
   gerencia: string;
+  localizacao_fisica?: string;
   profile: string;
   entidade: string;
   lider: string;
@@ -63,14 +64,16 @@ export interface RDAEvent {
 export interface RDAPage<T> { items: T[]; total: number; page: number; page_size: number }
 
 export interface RDAGroup { id: number; name: string; count: number }
-export interface RDAGroupMember { id: number; name: string; active: boolean }
-export interface RDAGroupItem { user_id: number; name: string; gerencia?: string; code: string; sha256: string; revision: number; ticket_count: number }
+export interface RDAGroupMember { id: number; name: string; active: boolean; gerencia?: string; localizacao_fisica?: string }
+export interface RDALotacaoFilter { management: string; building: string }
+export interface RDAGroupItem { user_id: number; name: string; gerencia?: string; localizacao_fisica?: string; code: string; sha256: string; revision: number; ticket_count: number }
 export interface RDAGroupSnapshot {
   code: string; contract: string; group_id: number; group_name: string; period: string; scope: string;
+  management_filter?: string; building_filter?: string; building_name?: string;
   issued_at: string; issuer: { name: string; username: string; profile: string }; items: RDAGroupItem[];
 }
 export interface RDAGroupRecord { snapshot: RDAGroupSnapshot; sha256: string; revision: number; latest_revision: number; reused?: boolean }
-export interface RDAGroupHistory { items: {code: string; issued_at: string; revision: number; latest_revision: number; count: number; partial?: boolean}[]; has_more: boolean }
+export interface RDAGroupHistory { items: {code: string; issued_at: string; revision: number; latest_revision: number; count: number; partial?: boolean; group_name?: string; building_name?: string}[]; has_more: boolean }
 
 const api = `${import.meta.env.BASE_URL}api/`;
 async function rdaResponse<T>(response: Response): Promise<T> {
@@ -80,6 +83,15 @@ async function rdaResponse<T>(response: Response): Promise<T> {
 }
 
 export const glpiService = {
+  async getFilteredMembers(filter: RDALotacaoFilter): Promise<RDAGroupMember[]> {
+    return rdaResponse(await fetch(api + 'consolidated.php?' + new URLSearchParams({filter_mode:'1',...filter})));
+  },
+  async issueFilteredGroup(filter: RDALotacaoFilter, period: string, codes: Record<string,string>): Promise<RDAGroupRecord> {
+    return rdaResponse(await fetch(api + 'consolidated.php', {method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({group_id:0,filter_mode:true,...filter,period,codes})}));
+  },
+  async getFilteredHistory(filter: RDALotacaoFilter, period: string, page: number, allHistory=false): Promise<RDAGroupHistory> {
+    return rdaResponse(await fetch(api + 'consolidated.php?' + new URLSearchParams({filter_mode:'1',...filter,period,page:String(page),history:'1',history_all:allHistory?'1':'0'})));
+  },
   async getGroups(): Promise<RDAGroup[]> { return rdaResponse(await fetch(api + 'consolidated.php')); },
   async getGroupMembers(group: number): Promise<RDAGroupMember[]> {
     return rdaResponse(await fetch(api + 'consolidated.php?' + new URLSearchParams({ group_id: String(group) })));

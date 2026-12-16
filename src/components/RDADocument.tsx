@@ -75,6 +75,7 @@ export function RDADocument({ record }: { record: RDARecord }) {
           <div className="border-b border-slate-300 py-0.5"><span className="font-bold">NOME DE USUÁRIO:</span> {data.user.username}</div>
           <div className="border-b border-slate-300 py-0.5"><span className="font-bold">CHAVE:</span> {data.user.chave}</div>
           <div className="border-b border-slate-300 py-0.5"><span className="font-bold">GERÊNCIA:</span> {decodeGlpiLabel(data.user.gerencia)}</div>
+          {data.user.localizacao_fisica !== undefined && <div className="col-span-2 border-b border-slate-300 py-0.5"><span className="font-bold">LOCALIZAÇÃO FÍSICA:</span> {decodeGlpiLabel(data.user.localizacao_fisica)||'Não informada'}</div>}
           <div className="border-b border-slate-300 py-0.5"><span className="font-bold">CARGO:</span> {data.user.profile}</div>
           <div className="border-b border-slate-300 py-0.5"><span className="font-bold">E-MAIL:</span> {data.user.email}</div>
           <div className="border-b border-slate-300 py-0.5"><span className="font-bold">ATIVIDADE:</span> {decodeGlpiLabel(data.user.entidade)}</div>
@@ -151,3 +152,4 @@ export function RDADocument({ record }: { record: RDARecord }) {
       </div>
   );
 }
+

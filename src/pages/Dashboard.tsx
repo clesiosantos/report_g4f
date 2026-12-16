@@ -8,6 +8,7 @@ import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "@
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select";
 import { Label } from "@/components/ui/label";
 import { FileText, Download, LogOut, Filter, CalendarDays, Loader2, Users, AlertCircle, ExternalLink } from "lucide-react";
+import { decodeGlpiLabel } from '@/lib/glpiLabel';
 import { glpiService, TicketReport, GLPIUser } from '@/lib/glpi';
 import { getPeriodDates } from '@/lib/period';
 import { getIssueLocation } from '@/lib/issueLocation';
@@ -15,10 +16,17 @@ import { showError, showSuccess } from '@/utils/toast';
 import { useAuth } from '@/contexts/AuthContext';
 import { cn } from '@/lib/utils';
 
+const allLots = '__TODAS__';
+const noLot = '__SEM_INFORMACAO__';
+const lotValue = (value?: string) => value || noLot;
+const lotLabel = (value: string) => value === noLot ? 'Não informada' : decodeGlpiLabel(value);
+
 const Dashboard = () => {
   const [tickets, setTickets] = useState<TicketReport[]>([]);
   const [periods, setPeriods] = useState<string[]>([]);
   const [selectedPeriod, setSelectedPeriod] = useState<string>("");
+  const [managementFilter, setManagementFilter] = useState(allLots);
+  const [buildingFilter, setBuildingFilter] = useState(allLots);
   const [subordinates, setSubordinates] = useState<GLPIUser[]>([]);
   const [selectedColaborador, setSelectedColaborador] = useState<GLPIUser | null>(null);
   const [loading, setLoading] = useState(false);
@@ -34,6 +42,17 @@ const Dashboard = () => {
   const isSuperAdmin = user?.profile_id === 4;
   const hasGlobalRdaAccess = isSuperAdmin || user?.profile_id === 11;
   const isManager = hasGlobalRdaAccess || user?.profile_id === 10;
+
+  const collaboratorOptions = useMemo(() => {
+    if(!user)return [];
+    return subordinates.some(s=>s.id===user.id)?subordinates:[user,...subordinates];
+  },[subordinates,user]);
+  const managementOptions = useMemo(()=>[...new Set(collaboratorOptions.map(u=>lotValue(u.gerencia)))].sort((a,b)=>lotLabel(a).localeCompare(lotLabel(b),'pt-BR')),[collaboratorOptions]);
+  const buildingOptions = useMemo(()=>[...new Set(collaboratorOptions.map(u=>lotValue(u.localizacao_fisica)))].sort((a,b)=>lotLabel(a).localeCompare(lotLabel(b),'pt-BR')),[collaboratorOptions]);
+  const filterOptions=(management:string,building:string)=>collaboratorOptions.filter(u=>
+    (!hasGlobalRdaAccess||management===allLots||lotValue(u.gerencia)===management) &&
+    (!hasGlobalRdaAccess||building===allLots||lotValue(u.localizacao_fisica)===building));
+  const visibleCollaborators=filterOptions(managementFilter,buildingFilter);
 
   useEffect(() => {
     if (user) document.title = `Dashboard RDA - ${user.name}`;
@@ -52,7 +71,8 @@ const Dashboard = () => {
         if (isManager) {
           const subs = await glpiService.getSubordinates(user.id);
           setSubordinates(subs);
-          setSelectedColaborador(user);
+          setManagementFilter(allLots);setBuildingFilter(allLots);
+          setSelectedColaborador(subs.find(s=>s.id===user.id) || user);
           if (defaultPeriod) loadData(defaultPeriod, user.id);
         } else {
           setSelectedColaborador(user);
@@ -83,6 +103,16 @@ const Dashboard = () => {
     } finally {
       if (currentRequest === requestId.current) setLoading(false);
     }
+  };
+
+  const changeLotFilters=(management:string,building:string)=>{
+    setManagementFilter(management);setBuildingFilter(building);
+    const filtered=filterOptions(management,building);
+    if(selectedColaborador&&filtered.some(u=>u.id===selectedColaborador.id))return;
+    const target=filtered[0]||null;
+    setSelectedColaborador(target);
+    if(target&&selectedPeriod)loadData(selectedPeriod,target.id);
+    else {requestId.current++;setTickets([]);setLoadedSelection(null);setLoading(false);}
   };
 
   const fullPeriodDates = useMemo(() => getPeriodDates(selectedPeriod).reverse(), [selectedPeriod]);
@@ -151,10 +181,10 @@ const Dashboard = () => {
             </CardTitle>
           </CardHeader>
           <CardContent>
-            <div className="flex flex-col md:flex-row gap-6 items-end">
+            <div className="flex flex-col md:flex-row md:flex-wrap gap-4 items-end">
               <div className="space-y-2 flex-1 w-full">
                 <Label className="flex items-center gap-2 text-slate-600 font-semibold"><CalendarDays className="w-4 h-4" /> Período Operacional</Label>
-                <Select value={selectedPeriod} onValueChange={(val) => { setSelectedPeriod(val); loadData(val, selectedColaborador?.id || user.id); }}>
+                <Select value={selectedPeriod} onValueChange={(val) => { setSelectedPeriod(val); if(selectedColaborador)loadData(val, selectedColaborador.id); }}>
                   <SelectTrigger className="w-full bg-slate-50">
                     <SelectValue placeholder={loadingPeriods ? "Carregando..." : "Selecione o período"} />
                   </SelectTrigger>
@@ -162,29 +192,45 @@ const Dashboard = () => {
                 </Select>
               </div>
 
+              {hasGlobalRdaAccess && <>
+                <div className="space-y-2 flex-1 w-full min-w-[180px]">
+                  <Label className="font-semibold text-slate-600">Gerência</Label>
+                  <Select value={managementFilter} disabled={issuing||loadingPeriods} onValueChange={v=>changeLotFilters(v,buildingFilter)}>
+                    <SelectTrigger className="bg-slate-50"><SelectValue/></SelectTrigger>
+                    <SelectContent><SelectItem value={allLots}>Todas as gerências</SelectItem>{managementOptions.map(v=><SelectItem key={v} value={v}>{lotLabel(v)}</SelectItem>)}</SelectContent>
+                  </Select>
+                </div>
+                <div className="space-y-2 flex-1 w-full min-w-[180px]">
+                  <Label className="font-semibold text-slate-600">Localização física / prédio</Label>
+                  <Select value={buildingFilter} disabled={issuing||loadingPeriods} onValueChange={v=>changeLotFilters(managementFilter,v)}>
+                    <SelectTrigger className="bg-slate-50"><SelectValue/></SelectTrigger>
+                    <SelectContent><SelectItem value={allLots}>Todas as localizações</SelectItem>{buildingOptions.map(v=><SelectItem key={v} value={v}>{lotLabel(v)}</SelectItem>)}</SelectContent>
+                  </Select>
+                </div>
+              </>}
+
               {isManager && (
                 <div className="space-y-2 flex-1 w-full">
                   <Label className="flex items-center gap-2 text-slate-600 font-semibold"><Users className="w-4 h-4" /> {hasGlobalRdaAccess ? 'Todos os colaboradores' : 'Equipe / Colaborador'}</Label>
-                  <Select value={selectedColaborador?.id.toString()} onValueChange={(id) => {
-                    const colab = subordinates.find(s => s.id === parseInt(id)) || (id === user.id.toString() ? user : null);
+                  <Select value={selectedColaborador?.id.toString()||""} disabled={issuing||loadingPeriods||!visibleCollaborators.length} onValueChange={(id) => {
+                    const colab = visibleCollaborators.find(s => s.id === parseInt(id));
                     if (colab) { setSelectedColaborador(colab); loadData(selectedPeriod, colab.id); }
                   }}>
                     <SelectTrigger className="w-full bg-slate-50 border-blue-100">
-                      <SelectValue placeholder="Selecione o colaborador" />
+                      <SelectValue placeholder={visibleCollaborators.length?"Selecione o colaborador":"Nenhum colaborador neste filtro"} />
                     </SelectTrigger>
                     <SelectContent>
-                      <SelectItem value={user.id.toString()}>{user.name} (Eu)</SelectItem>
-                      {subordinates.map(sub => <SelectItem key={sub.id} value={sub.id.toString()}>{sub.name}</SelectItem>)}
+                      {visibleCollaborators.map(sub => <SelectItem key={sub.id} value={sub.id.toString()}>{sub.name}{sub.id===user.id?" (Eu)":""}</SelectItem>)}
                     </SelectContent>
                   </Select>
                 </div>
               )}
 
               <div className="flex gap-2 w-full md:w-auto">
-                <Button className="flex-1 md:w-40 bg-blue-700 hover:bg-blue-800" onClick={() => loadData(selectedPeriod, selectedColaborador?.id || user.id)} disabled={loading}>
+                <Button className="flex-1 md:w-40 bg-blue-700 hover:bg-blue-800" onClick={() => {if(selectedColaborador)loadData(selectedPeriod, selectedColaborador.id);}} disabled={loading||!selectedColaborador}>
                   {loading ? <Loader2 className="w-4 h-4 animate-spin" /> : <FileText className="w-4 h-4 mr-2" />} Atualizar
                 </Button>
-                <Button variant="outline" className="flex gap-2" onClick={handleExportPDF} disabled={issuing || !selectedPeriod || loading || loadedSelection !== `${selectedPeriod}:${selectedColaborador?.id}`}>
+                <Button variant="outline" className="flex gap-2" onClick={handleExportPDF} disabled={issuing || !selectedColaborador || !selectedPeriod || loading || loadedSelection !== `${selectedPeriod}:${selectedColaborador?.id}`}>
                   {issuing ? <Loader2 className="w-4 h-4 animate-spin" /> : <Download className="w-4 h-4" />} {issuing ? "Registrando..." : "Gerar RDA"}
                 </Button>
                 <Button variant="outline" disabled={!selectedPeriod || !selectedColaborador || issuing} onClick={() => navigate("/historico?" + new URLSearchParams({ user_id: String(selectedColaborador?.id), period: selectedPeriod }))}>Histórico de emissões</Button>
@@ -206,6 +252,8 @@ const Dashboard = () => {
               <TableBody>
                 {loading ? (
                   <TableRow><TableCell colSpan={3} className="h-64 text-center"><Loader2 className="w-8 h-8 animate-spin mx-auto text-blue-600" /></TableCell></TableRow>
+                ) : !selectedColaborador ? (
+                  <TableRow><TableCell colSpan={3} className="h-32 text-center text-slate-400">Nenhum colaborador corresponde aos filtros.</TableCell></TableRow>
                 ) : fullPeriodDates.length === 0 ? (
                   <TableRow><TableCell colSpan={3} className="h-32 text-center text-slate-400">Selecione um período para visualizar as datas.</TableCell></TableRow>
                 ) : fullPeriodDates.map(date => {

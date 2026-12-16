@@ -22,6 +22,34 @@ function rda_group_members(PDO $pdo, array $actor, int $group = 0): array {
 }
 
 
+// A lotacao do RDA e independente do agrupamento operacional do GLPI.
+const RDA_UNASSIGNED = '__SEM_INFORMACAO__';
+
+function rda_filter_value($value): string {
+    if (!is_string($value) || strlen($value) > 1020) report_error(400, 'Filtro de lotacao invalido.');
+    return trim($value);
+}
+
+function rda_filter_scope(string $management, string $building): string {
+    if ($management === '' && $building === '') return 'ALL';
+    // O escopo persistido distingue cada intersecao; mantem o formato de 64 caracteres.
+    return 'RDA:' . substr(hash('sha256', json_encode([$management,$building], JSON_UNESCAPED_UNICODE | JSON_THROW_ON_ERROR)), 0, 60);
+}
+
+function rda_filter_matches(string $value, string $filter): bool {
+    return $filter === '' || ($filter === RDA_UNASSIGNED ? $value === '' : $value === $filter);
+}
+
+function rda_filtered_members(PDO $pdo, array $actor, string $management, string $building): array {
+    return array_values(array_filter(rda_all_members($pdo,$actor), fn($row) =>
+        rda_filter_matches($row['gerencia'], $management) &&
+        rda_filter_matches($row['localizacao_fisica'], $building)));
+}
+
+function rda_filter_label(string $value, string $all): string {
+    return $value === '' ? $all : ($value === RDA_UNASSIGNED ? 'Não informada' : $value);
+}
+
 // ID zero representa o consolidado geral, sem limitar pela lotacao.
 // Inclui o universo das gerencias e os perfis operacionais sem lotacao.
 // EXISTS evita duplicar pessoas com mais de um vinculo ou perfil.
@@ -29,10 +57,13 @@ function rda_all_members(PDO $pdo, array $actor): array {
     rda_group_scope($actor);
     $stmt = $pdo->prepare("SELECT u.id,
         COALESCE(NULLIF(TRIM(CONCAT_WS(' ', u.firstname, u.realname)), ''), u.name) AS name,
-        u.is_active
+        u.is_active,
+        COALESCE(NULLIF(TRIM(lot.gerencia), ''), TRIM(fc_manager_users(u.id)), '') AS gerencia,
+        COALESCE(TRIM(lot.localizacao_fisica), '') AS localizacao_fisica
         FROM glpi_users u
+        LEFT JOIN rda_lotacoes lot ON lot.users_id = u.id
         WHERE u.id > 0 AND u.is_deleted = 0
-        AND (EXISTS (SELECT 1 FROM glpi_profiles_users pu
+        AND (lot.users_id IS NOT NULL OR EXISTS (SELECT 1 FROM glpi_profiles_users pu
               WHERE pu.users_id = u.id AND pu.profiles_id IN (6,10,11))
              OR EXISTS (SELECT 1 FROM glpi_plugin_fields_useragrupamentos p
               JOIN glpi_plugin_fields_gerencialotaofielddropdowns g
@@ -106,3 +137,4 @@ function rda_group_event(PDO $pdo, array $actor, string $code, string $event): v
     $stmt = $pdo->prepare('INSERT INTO rda_consolidado_eventos (codigo, evento, ocorrido_em_utc, usuario_id, usuario_login, usuario_nome, perfil, ip, navegador) VALUES (?, ?, UTC_TIMESTAMP(6), ?, ?, ?, ?, ?, ?)');
     $stmt->execute([$code,$event,$actor['id'],$issuer['username'],$issuer['name'],$actor['profile'],$_SERVER['REMOTE_ADDR'] ?? '',mb_substr($_SERVER['HTTP_USER_AGENT'] ?? '',0,500)]);
 }
+
