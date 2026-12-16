@@ -60,13 +60,13 @@ function rda_all_members(PDO $pdo, array $actor): array {
         COALESCE(NULLIF(TRIM(CONCAT_WS(' ', u.firstname, u.realname)), ''), u.name) AS name,
         u.is_active,
         COALESCE(TRIM(g.name), '') AS gerencia,
-        COALESCE(NULLIF(TRIM(loc.completename), ''), TRIM(loc.name), '') AS localizacao_fisica
+        COALESCE(TRIM(loc.name), '') AS localizacao_fisica
         FROM glpi_users u
         LEFT JOIN glpi_plugin_fields_useragrupamentos p ON p.id = (
             SELECT MAX(a.id) FROM glpi_plugin_fields_useragrupamentos a
             WHERE a.items_id = u.id AND a.itemtype = 'User')
         LEFT JOIN glpi_plugin_fields_gerencialotaofielddropdowns g ON g.id = p.plugin_fields_gerencialotaofielddropdowns_id AND g.id > 0
-        LEFT JOIN glpi_locations loc ON loc.id = u.locations_id AND loc.id > 0
+        LEFT JOIN glpi_plugin_fields_localizacofisicagerenciafielddropdowns loc ON loc.id = p.plugin_fields_localizacofisicagerenciafielddropdowns_id AND loc.id > 0
         WHERE u.id > 0 AND u.is_deleted = 0
         AND (g.id IS NOT NULL OR EXISTS (SELECT 1 FROM glpi_profiles_users pu
               WHERE pu.users_id = u.id AND pu.profiles_id IN (6,10,11)))

@@ -26,7 +26,7 @@ try {
             MAX(e.email) AS email,
             MAX(en.name) AS entidade,
             COALESCE(TRIM(MAX(g.name)), '') AS gerencia,
-            COALESCE(NULLIF(TRIM(MAX(loc.completename)), ''), TRIM(MAX(loc.name)), '') AS localizacao_fisica,
+            COALESCE(TRIM(MAX(loc.name)), '') AS localizacao_fisica,
             fc_leader_prepost(u.id, 1) AS lider,
             fc_leader_prepost(u.id, 2) AS preposto
         FROM glpi_users u
@@ -35,7 +35,7 @@ try {
             SELECT MAX(a.id) FROM glpi_plugin_fields_useragrupamentos a
             WHERE a.items_id = u.id AND a.itemtype = 'User')
         LEFT JOIN glpi_plugin_fields_gerencialotaofielddropdowns g ON g.id = p.plugin_fields_gerencialotaofielddropdowns_id AND g.id > 0
-        LEFT JOIN glpi_locations loc ON loc.id = u.locations_id AND loc.id > 0
+        LEFT JOIN glpi_plugin_fields_localizacofisicagerenciafielddropdowns loc ON loc.id = p.plugin_fields_localizacofisicagerenciafielddropdowns_id AND loc.id > 0
         LEFT JOIN glpi_profiles_users pu ON (pu.users_id = u.id)
         LEFT JOIN glpi_profiles pr ON (pr.id = pu.profiles_id)
         LEFT JOIN glpi_entities en ON (en.id = pu.entities_id)

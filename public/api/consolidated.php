@@ -61,7 +61,7 @@ try {
         }
         if ($filtered) {
             $rows = rda_filtered_members($pdo,$actor,$management,$building);
-            echo json_encode(array_map(fn($r)=>['id'=>(int)$r['id'],'name'=>$r['name'],'active'=>(bool)$r['is_active'],'gerencia'=>$r['gerencia'],'localizacao_fisica'=>$r['localizacao_fisica']],$rows),JSON_UNESCAPED_UNICODE | JSON_THROW_ON_ERROR);
+            echo json_encode(array_map(fn($r)=>['id'=>(int)$r['id'],'name'=>$r['name'],'active'=>(bool)$r['is_active'],'gerencia'=>$r['gerencia'],'localizacao_fisica'=>$r['localizacao_fisica'],'lotacao_source'=>'glpi_fields'],$rows),JSON_UNESCAPED_UNICODE | JSON_THROW_ON_ERROR);
         } elseif (isset($_GET['group_id'])) {
             $rows = rda_consolidated_members($pdo, $actor, $group);
             echo json_encode(array_map(fn($r)=>['id'=>(int)$r['id'],'name'=>$r['name'],'active'=>(bool)$r['is_active']],$rows),JSON_UNESCAPED_UNICODE | JSON_THROW_ON_ERROR);
@@ -101,11 +101,14 @@ try {
     $period=is_string($input['period'] ?? null)?trim($input['period']):'';
     $codes=$input['codes'] ?? null;
     if($group === false || !$period || strlen($period)>255 || !is_array($codes)) report_error(400,'Gerencia, competencia e emissoes obrigatorias.');
-    $filtered = ($input['filter_mode'] ?? false) === true || $group === 0;
-    $management = $filtered ? rda_filter_value($input['management'] ?? '') : '';
-    $building = $filtered ? rda_filter_value($input['building'] ?? '') : '';
-    if ($filtered && $group !== 0) report_error(400, 'Filtro de lotacao invalido.');
-    $scope = $filtered ? rda_filter_scope($management,$building) : rda_group_effective_scope($actor, $group);
+    // Clientes antigos emitiam por ID de gerencia, ignorando o predio. Preservar
+    // a consulta/reimpressao historica, mas exigir filtros atuais para novas emissoes.
+    if (($input['filter_mode'] ?? false) !== true || $group !== 0) {
+        report_error(409, 'Atualize a pagina do RDA. Novas emissoes usam os filtros de gerencia e localizacao fisica.');
+    }
+    $management = rda_filter_value($input['management'] ?? '');
+    $building = rda_filter_value($input['building'] ?? '');
+    $scope = rda_filter_scope($management,$building);
     $stmt=$pdo->prepare('SELECT periodo FROM calendario WHERE periodo=? ORDER BY data LIMIT 1');
     $stmt->execute([$period]);
     $period=$stmt->fetchColumn();
@@ -116,7 +119,7 @@ try {
     if((int)$stmt->fetchColumn()!==1) report_error(503,'Consolidacao em andamento.');
     $lock=$name;
     $pdo->beginTransaction();
-    $members=$filtered ? rda_filtered_members($pdo,$actor,$management,$building) : rda_consolidated_members($pdo,$actor,$group);
+    $members=rda_filtered_members($pdo,$actor,$management,$building);
     if(!$members || count($codes)!==count($members)) report_error(409,'A composicao da gerencia mudou. Gere novamente.');
     $items=[];
     $stmt=$pdo->prepare('SELECT codigo FROM rda_emissoes WHERE colaborador_id=? AND competencia=? ORDER BY id DESC LIMIT 1');
@@ -128,22 +131,20 @@ try {
         if($stmt->fetchColumn()!==$code) report_error(409,'Existe uma emissao individual mais recente. Gere novamente.');
         $r=rda_find($pdo,$code);
         if((int)$r['snapshot']['user']['id']!==$id || $r['snapshot']['period']!==$period) report_error(409,'Emissao individual incompativel.');
-        if ($filtered && (($r['snapshot']['user']['gerencia'] ?? '') !== $member['gerencia'] ||
-            ($r['snapshot']['user']['localizacao_fisica'] ?? null) !== $member['localizacao_fisica'])) {
+        if (($r['snapshot']['user']['gerencia'] ?? '') !== $member['gerencia'] ||
+            ($r['snapshot']['user']['localizacao_fisica'] ?? null) !== $member['localizacao_fisica']) {
             report_error(409,'A lotacao do colaborador mudou. Gere novamente.');
         }
         $item=['user_id'=>$id,'name'=>$r['snapshot']['user']['name'],'code'=>$code,'sha256'=>$r['sha256'],'revision'=>$r['revision'],'ticket_count'=>count($r['snapshot']['tickets'])];
-        if ($group === 0) $item['gerencia'] = $r['snapshot']['user']['gerencia'] ?? '';
-        if ($filtered) $item['localizacao_fisica'] = $r['snapshot']['user']['localizacao_fisica'] ?? '';
+        $item['gerencia'] = $r['snapshot']['user']['gerencia'] ?? '';
+        $item['localizacao_fisica'] = $r['snapshot']['user']['localizacao_fisica'] ?? '';
         $items[]=$item;
     }
-    $content=['contract'=>RDA_CONTRACT,'group_id'=>$group,'group_name'=>($group === 0 ? 'Todas as gerências' : $members[0]['group_name']),'period'=>$period,'scope'=>$scope,'items'=>$items];
-    if ($filtered) {
-        $content['group_name'] = rda_filter_label($management, 'Todas as gerências');
-        $content['management_filter'] = $management;
-        $content['building_filter'] = $building;
-        $content['building_name'] = rda_filter_label($building, 'Todas as localizações');
-    }
+    $content=['contract'=>RDA_CONTRACT,'group_id'=>$group,
+        'group_name'=>rda_filter_label($management, 'Todas as gerências'),
+        'period'=>$period,'scope'=>$scope,'items'=>$items,
+        'management_filter'=>$management,'building_filter'=>$building,
+        'building_name'=>rda_filter_label($building, 'Todas as localizações')];
     $hash=hash('sha256',json_encode(rda_canonical($content),JSON_UNESCAPED_UNICODE|JSON_UNESCAPED_SLASHES|JSON_THROW_ON_ERROR));
     $stmt=$pdo->prepare('SELECT codigo, hash_conteudo FROM rda_consolidados WHERE gerencia_id=? AND competencia=? AND escopo=? ORDER BY id DESC LIMIT 1');
     $stmt->execute([$group,$period,$scope]);

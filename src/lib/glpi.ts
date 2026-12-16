@@ -1,4 +1,5 @@
 "use client";
+import { validateFieldsRoster } from "./rdaLotacao";
 
 export interface TicketReport {
   id: number;
@@ -84,7 +85,7 @@ async function rdaResponse<T>(response: Response): Promise<T> {
 
 export const glpiService = {
   async getFilteredMembers(filter: RDALotacaoFilter): Promise<RDAGroupMember[]> {
-    return rdaResponse(await fetch(api + 'consolidated.php?' + new URLSearchParams({filter_mode:'1',...filter})));
+    return validateFieldsRoster(await rdaResponse<unknown>(await fetch(api + 'consolidated.php?' + new URLSearchParams({filter_mode:'1',...filter}),{cache:'no-store'})));
   },
   async issueFilteredGroup(filter: RDALotacaoFilter, period: string, codes: Record<string,string>): Promise<RDAGroupRecord> {
     return rdaResponse(await fetch(api + 'consolidated.php', {method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({group_id:0,filter_mode:true,...filter,period,codes})}));
@@ -95,9 +96,6 @@ export const glpiService = {
   async getGroups(): Promise<RDAGroup[]> { return rdaResponse(await fetch(api + 'consolidated.php')); },
   async getGroupMembers(group: number): Promise<RDAGroupMember[]> {
     return rdaResponse(await fetch(api + 'consolidated.php?' + new URLSearchParams({ group_id: String(group) })));
-  },
-  async issueGroup(group: number, period: string, codes: Record<string,string>): Promise<RDAGroupRecord> {
-    return rdaResponse(await fetch(api + 'consolidated.php', { method: 'POST', headers: {'Content-Type':'application/json'}, body: JSON.stringify({group_id:group,period,codes}) }));
   },
   async getGroupIndividual(code: string, individualCode: string): Promise<RDARecord> {
     return rdaResponse(await fetch(api + 'consolidated.php?' + new URLSearchParams({code, individual_code: individualCode})));

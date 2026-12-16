@@ -7,13 +7,11 @@ import { useAuth } from '@/contexts/AuthContext';
 import { prepareGroupPdf, prepareGroupPdfFromHistory, savePdf } from '@/lib/rdaPdf';
 import type { PreparedPdf } from '@/lib/rdaPdf';
 import { Download, FileCheck, Loader2 } from 'lucide-react';
+import { UNASSIGNED, asOption, matches, partitionLotacoes } from '@/lib/rdaLotacao';
 
 type BatchFile = { name: string; code: string; revision: number; count: number; period: string; pdf?: PreparedPdf; pdfError?: string };
 
-const UNASSIGNED='__SEM_INFORMACAO__';
-const asOption=(value?:string)=>value||UNASSIGNED;
 const label=(value:string, all:string)=>value===UNASSIGNED?'Não informada':value?decodeGlpiLabel(value):all;
-const matches=(value:string|undefined,filter:string)=>!filter||asOption(value)===filter;
 const options=(values:(string|undefined)[])=>[...new Set(values.map(asOption))].sort((a,b)=>label(a,'').localeCompare(label(b,''),'pt-BR'));
 
 export default function ConsolidatedRDA() {
@@ -51,6 +49,8 @@ export default function ConsolidatedRDA() {
   const allowed=[4,11].includes(user?.profile_id ?? 0);
   const managements=useMemo(()=>options(catalog.map(m=>m.gerencia)),[catalog]);
   const buildings=useMemo(()=>options(catalog.map(m=>m.localizacao_fisica)),[catalog]);
+  const lotacoes=useMemo(()=>partitionLotacoes(members),[members]);
+  const missingBuilding=members.filter(m=>!m.localizacao_fisica).length;
 
   useEffect(()=>{
     if(!allowed)return;
@@ -82,8 +82,8 @@ export default function ConsolidatedRDA() {
     return()=>{active=false;};
   },[group,legacy,management,building,period,page,allHistory,allowed,initialized,historyRefresh]);
 
-  const generateOne=async(selectedPeriod:string, geo:string, filter:RDALotacaoFilter|null, groupId=0, prefix='')=>{
-    const roster=filter?await glpiService.getFilteredMembers(filter):await glpiService.getGroupMembers(groupId);
+  const generateOne=async(selectedPeriod:string, geo:string, filter:RDALotacaoFilter, prefix='')=>{
+    const roster=await glpiService.getFilteredMembers(filter);
     if(!roster.length)throw new Error('Nenhum colaborador autorizado.');
     const codes:Record<string,string>={};
     const records:RDARecord[]=[];
@@ -91,22 +91,22 @@ export default function ConsolidatedRDA() {
     for(const person of roster){
       if(!mounted.current)throw new Error('Tela encerrada.');
       setProgress({done,total:roster.length,name:prefix+person.name});
-      const record=await glpiService.issueRDA(person.id,selectedPeriod,geo,!filter&&groupId>0?groupId:undefined);
+      const record=await glpiService.issueRDA(person.id,selectedPeriod,geo);
       codes[String(person.id)]=record.snapshot.code;
       records.push(record);
       done++;setProgress({done,total:roster.length,name:prefix+person.name});
     }
     if(!mounted.current)throw new Error('Tela encerrada.');
-    const groupRecord=filter?await glpiService.issueFilteredGroup(filter,selectedPeriod,codes):await glpiService.issueGroup(groupId,selectedPeriod,codes);
+    const groupRecord=await glpiService.issueFilteredGroup(filter,selectedPeriod,codes);
     return {groupRecord, records};
   };
 
   const generate=async()=>{
-    if(running.current||downloadRunning.current||!period||loading||!allowed||!members.length)return;
+    if(running.current||downloadRunning.current||!period||loading||!allowed||!members.length||legacy)return;
     running.current=true;setBusy(true);setError('');setBatchMode(false);setFiles([]);
     try{
       const geo=await getIssueLocation();
-      const {groupRecord}=await generateOne(period,geo,legacy?null:{management,building},group);
+      const {groupRecord}=await generateOne(period,geo,{management,building});
       if(mounted.current)navigate('/consolidado/print?code='+groupRecord.snapshot.code);
     }catch(e){setError((e instanceof Error?e.message:'Falha ao gerar consolidado.')+' As emissões individuais já concluídas permanecem registradas; tente novamente.');}
     finally{running.current=false;setBusy(false);}
@@ -118,15 +118,9 @@ export default function ConsolidatedRDA() {
     setProgress({done:0,total:0,name:'Preparando gerências e locais...'});
     try{
       const roster=await glpiService.getFilteredMembers({management,building});
-      const pairs=new Map<string,{filter:RDALotacaoFilter; name:string; count:number}>();
-      for(const member of roster){
-        const filter={management:asOption(member.gerencia),building:asOption(member.localizacao_fisica)};
-        const key=JSON.stringify(filter);
-        const existing=pairs.get(key);
-        if(existing)existing.count++;
-        else pairs.set(key,{filter,name:label(filter.management,'')+' — '+label(filter.building,''),count:1});
-      }
-      const available=[...pairs.values()].sort((a,b)=>a.name.localeCompare(b.name,'pt-BR'));
+      const available=partitionLotacoes(roster)
+        .map(pair=>({...pair,name:label(pair.filter.management,'')+' — '+label(pair.filter.building,'')}))
+        .sort((a,b)=>a.name.localeCompare(b.name,'pt-BR'));
       if(!available.length)throw new Error('Nenhuma lotação com colaboradores.');
       setBatchTotal(available.length);
       const geo=await getIssueLocation();
@@ -136,7 +130,7 @@ export default function ConsolidatedRDA() {
         const prefix=(index+1)+'/'+available.length+' — '+g.name;
         setProgress({done:0,total:g.count,name:prefix});
         try{
-          const {groupRecord:r,records}=await generateOne(period,geo,g.filter,0,prefix+' — ');
+          const {groupRecord:r,records}=await generateOne(period,geo,g.filter,prefix+' — ');
           const file:BatchFile={name:g.name,code:r.snapshot.code,revision:r.revision,count:r.snapshot.items.length,period};
           // A emissão é persistida antes da preparação do arquivo. Uma falha de PDF não perde o código.
           if(!mounted.current)break;
@@ -180,15 +174,17 @@ export default function ConsolidatedRDA() {
       <Link to="/dashboard" className="text-blue-700 underline">Voltar ao RDA Individual</Link>
       <h1 className="text-2xl font-bold">RDA Consolidado por Gerência e Localização</h1>
       <p className="text-sm text-slate-600">Escolha a competência, a gerência e/ou a localização física. Prepostos e Super-Admin podem emitir para todas as lotações.</p>
-      <label className="flex gap-2 items-center text-sm"><input type="checkbox" checked={legacy} disabled={busy||!initialized} onChange={e=>{setLegacy(e.target.checked);setPage(1);setAllHistory(false);setBatchMode(false);setFiles([]);}}/> Usar gerência GLPI por ID (histórico de relatórios antigos)</label>
+      <label className="flex gap-2 items-center text-sm"><input type="checkbox" checked={legacy} disabled={busy||!initialized} onChange={e=>{setLegacy(e.target.checked);setPage(1);setAllHistory(false);setBatchMode(false);setFiles([]);}}/> Consultar somente histórico antigo por gerência (GLPI)</label>
       <div className="grid md:grid-cols-3 gap-4">
         <label className="space-y-1"><span className="block font-semibold">Competência</span><select className="border rounded p-2 w-full" value={period} disabled={busy||!initialized} onChange={e=>{setPeriod(e.target.value);setPage(1);}}>{periods.map(p=><option key={p}>{p}</option>)}</select></label>
         {legacy?<label className="space-y-1 md:col-span-2"><span className="block font-semibold">Gerência de lotação (GLPI — por ID)</span><select className="border rounded p-2 w-full" value={group} disabled={busy} onChange={e=>{setGroup(Number(e.target.value));setPage(1);}}>{groups.map(g=><option key={g.id} value={g.id}>{decodeGlpiLabel(g.name)} ({g.count})</option>)}</select></label>:<>
           <label className="space-y-1"><span className="block font-semibold">Gerência</span><select className="border rounded p-2 w-full" value={management} disabled={busy||!initialized} onChange={e=>{setManagement(e.target.value);setPage(1);setAllHistory(false);}}><option value="">Todas as gerências</option>{managements.map(g=><option key={g} value={g}>{label(g,'')} ({catalog.filter(m=>matches(m.gerencia,g)&&matches(m.localizacao_fisica,building)).length})</option>)}</select></label>
-          <label className="space-y-1"><span className="block font-semibold">Localização física / prédio</span><select className="border rounded p-2 w-full" value={building} disabled={busy||!initialized} onChange={e=>{setBuilding(e.target.value);setPage(1);setAllHistory(false);}}><option value="">Todas as localizações</option>{buildings.map(b=><option key={b} value={b}>{label(b,'')} ({catalog.filter(m=>matches(m.localizacao_fisica,b)&&matches(m.gerencia,management)).length})</option>)}</select></label>
+          <label className="space-y-1"><span className="block font-semibold">Localização física da gerência (prédio)</span><select className="border rounded p-2 w-full" value={building} disabled={busy||!initialized} onChange={e=>{setBuilding(e.target.value);setPage(1);setAllHistory(false);}}><option value="">Todas as localizações</option>{buildings.map(b=><option key={b} value={b}>{label(b,'')} ({catalog.filter(m=>matches(m.localizacao_fisica,b)&&matches(m.gerencia,management)).length})</option>)}</select></label>
         </>}
       </div>
-      {!legacy&&<p className="text-sm text-slate-700 border rounded p-3">Os filtros são combinados. Colaboradores sem prédio cadastrado aparecem como “Não informada” e continuam incluídos quando todas as localizações são selecionadas.</p>}
+      {!legacy&&<p className="text-sm text-slate-700 border rounded p-3">A gerência e a localização física são lidas do Agrupamento do usuário no GLPI. O lote gera um PDF para cada combinação, incluindo a localização “Não informada” quando o campo estiver vazio.</p>}
+      {!legacy&&!loading&&missingBuilding>0&&<p role="status" className="text-sm text-amber-800 bg-amber-50 border border-amber-200 rounded p-3">{missingBuilding} colaborador(es) sem o campo dinâmico Localização física Gerencia preenchido no GLPI. Serão agrupados separadamente como “Não informada”.</p>}
+      {legacy&&<p className="text-sm text-slate-600">Esta opção permite apenas consultar e baixar relatórios já emitidos. Desmarque-a para gerar novos relatórios.</p>}
       {error&&<p role="alert" className="text-red-700">{error}</p>}
       {downloadError&&<p role="alert" className="text-red-700">{downloadError}</p>}
       {loading?<p>Carregando colaboradores...</p>:<div className="border rounded p-4">
@@ -196,10 +192,10 @@ export default function ConsolidatedRDA() {
         <div className="max-h-60 overflow-y-auto mt-2 text-sm">{members.map(m=><div key={m.id} className="border-b py-2"><b>{m.name}</b>{!m.active?' (inativo)':''}{!legacy&&<div className="text-slate-600">{label(asOption(m.gerencia),'')} · {label(asOption(m.localizacao_fisica),'')}</div>}</div>)}</div>
         {!members.length&&<p className="text-sm text-slate-600">Nenhum colaborador corresponde à seleção.</p>}
       </div>}
-      <div className="flex flex-wrap gap-2">
-        <button className="bg-blue-700 text-white rounded px-5 py-3 disabled:opacity-50" disabled={busy||!!downloadCode||loading||!members.length||!period} onClick={generate}>{busy?'Gerando...':'Gerar RDA consolidado'}</button>
-        {!legacy&&<button className="border border-blue-700 text-blue-700 rounded px-5 py-3 disabled:opacity-50" disabled={busy||!!downloadCode||loading||!period||!members.length} onClick={generateSeparate}>{busy&&batchMode?"Gerando PDFs...":"Gerar todos os PDFs (por gerência e prédio)"}</button>}
-      </div>
+      {!legacy&&<div className="flex flex-wrap gap-2">
+        <button className="bg-blue-700 text-white rounded px-5 py-3 disabled:opacity-50" disabled={busy||!!downloadCode||loading||!period||!members.length} onClick={generateSeparate}>{busy&&batchMode?"Gerando PDFs...":`Gerar PDFs por gerência e localização física (${lotacoes.length})`}</button>
+        <button className="border border-blue-700 text-blue-700 rounded px-5 py-3 disabled:opacity-50" disabled={busy||!!downloadCode||loading||!members.length||!period} onClick={generate}>{busy&&!batchMode?'Gerando...':'Gerar consolidado único da seleção'}</button>
+      </div>}
       {busy&&<div className="space-y-2"><p>Processando {progress.done} de {progress.total}: {progress.name}</p><progress className="w-full" max={Math.max(1,progress.total)} value={progress.done}/><p className="text-sm">Mantenha esta página aberta até finalizar.</p></div>}
       {batchMode&&<section className="border rounded p-4 space-y-3">
         <div className="flex flex-wrap items-center justify-between gap-2">
