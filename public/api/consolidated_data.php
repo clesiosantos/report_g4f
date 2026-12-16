@@ -15,6 +15,7 @@ function rda_group_members(PDO $pdo, array $actor, int $group = 0): array {
         JOIN glpi_users u ON u.id = p.items_id
         JOIN glpi_plugin_fields_gerencialotaofielddropdowns g ON g.id = p.plugin_fields_gerencialotaofielddropdowns_id
         WHERE p.itemtype = 'User' AND u.is_deleted = 0 AND u.id > 0 AND g.id > 0
+        AND p.id = (SELECT MAX(a.id) FROM glpi_plugin_fields_useragrupamentos a WHERE a.items_id = u.id AND a.itemtype = 'User')
         $filter ORDER BY g.name, name, u.id");
     $params = $group > 0 ? [$group] : [];
     $stmt->execute($params);
@@ -22,7 +23,7 @@ function rda_group_members(PDO $pdo, array $actor, int $group = 0): array {
 }
 
 
-// A lotacao do RDA e independente do agrupamento operacional do GLPI.
+// A lotacao e a localizacao fisica sao lidas exclusivamente do usuario GLPI.
 const RDA_UNASSIGNED = '__SEM_INFORMACAO__';
 
 function rda_filter_value($value): string {
@@ -58,17 +59,17 @@ function rda_all_members(PDO $pdo, array $actor): array {
     $stmt = $pdo->prepare("SELECT u.id,
         COALESCE(NULLIF(TRIM(CONCAT_WS(' ', u.firstname, u.realname)), ''), u.name) AS name,
         u.is_active,
-        COALESCE(NULLIF(TRIM(lot.gerencia), ''), TRIM(fc_manager_users(u.id)), '') AS gerencia,
-        COALESCE(TRIM(lot.localizacao_fisica), '') AS localizacao_fisica
+        COALESCE(TRIM(g.name), '') AS gerencia,
+        COALESCE(NULLIF(TRIM(loc.completename), ''), TRIM(loc.name), '') AS localizacao_fisica
         FROM glpi_users u
-        LEFT JOIN rda_lotacoes lot ON lot.users_id = u.id
+        LEFT JOIN glpi_plugin_fields_useragrupamentos p ON p.id = (
+            SELECT MAX(a.id) FROM glpi_plugin_fields_useragrupamentos a
+            WHERE a.items_id = u.id AND a.itemtype = 'User')
+        LEFT JOIN glpi_plugin_fields_gerencialotaofielddropdowns g ON g.id = p.plugin_fields_gerencialotaofielddropdowns_id AND g.id > 0
+        LEFT JOIN glpi_locations loc ON loc.id = u.locations_id AND loc.id > 0
         WHERE u.id > 0 AND u.is_deleted = 0
-        AND (lot.users_id IS NOT NULL OR EXISTS (SELECT 1 FROM glpi_profiles_users pu
-              WHERE pu.users_id = u.id AND pu.profiles_id IN (6,10,11))
-             OR EXISTS (SELECT 1 FROM glpi_plugin_fields_useragrupamentos p
-              JOIN glpi_plugin_fields_gerencialotaofielddropdowns g
-                ON g.id = p.plugin_fields_gerencialotaofielddropdowns_id
-              WHERE p.items_id = u.id AND p.itemtype = 'User' AND g.id > 0))
+        AND (g.id IS NOT NULL OR EXISTS (SELECT 1 FROM glpi_profiles_users pu
+              WHERE pu.users_id = u.id AND pu.profiles_id IN (6,10,11)))
         ORDER BY name, u.id");
     $stmt->execute();
     return $stmt->fetchAll();
@@ -117,7 +118,8 @@ function rda_group_can_issue_member(PDO $pdo, array $actor, int $group, int $tar
     $stmt = $pdo->prepare("SELECT 1 FROM glpi_plugin_fields_useragrupamentos p
         JOIN glpi_users u ON u.id = p.items_id
         JOIN glpi_plugin_fields_gerencialotaofielddropdowns g ON g.id = p.plugin_fields_gerencialotaofielddropdowns_id
-        WHERE p.itemtype = 'User' AND u.is_deleted = 0 AND u.id = ? AND g.id = ? LIMIT 1");
+        WHERE p.itemtype = 'User' AND u.is_deleted = 0 AND u.id = ? AND g.id = ?
+          AND p.id = (SELECT MAX(a.id) FROM glpi_plugin_fields_useragrupamentos a WHERE a.items_id = u.id AND a.itemtype = 'User') LIMIT 1");
     $stmt->execute([$target, $group]);
     return (bool)$stmt->fetchColumn();
 }

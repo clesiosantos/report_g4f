@@ -60,7 +60,7 @@ export default function ConsolidatedRDA() {
       setGroups(g);setPeriods(p);setCatalog(c);
       const requested=new URLSearchParams(location.search).get('period') || '';
       setPeriod(p.includes(requested)?requested:p[0] || '');
-      setGroup(g.find(item=>item.id>0)?.id ?? 0);setInitialized(true);
+      setGroup(g.find(item=>item.id>0&&item.count>0)?.id ?? 0);setInitialized(true);
     }).catch(e=>{if(active)setError(e.message);}).finally(()=>{if(active)setLoading(false);});
     return()=>{active=false;};
   },[allowed,location.search]);
@@ -180,10 +180,10 @@ export default function ConsolidatedRDA() {
       <Link to="/dashboard" className="text-blue-700 underline">Voltar ao RDA Individual</Link>
       <h1 className="text-2xl font-bold">RDA Consolidado por Gerência e Localização</h1>
       <p className="text-sm text-slate-600">Escolha a competência, a gerência e/ou a localização física. Prepostos e Super-Admin podem emitir para todas as lotações.</p>
-      <label className="flex gap-2 items-center text-sm"><input type="checkbox" checked={legacy} disabled={busy||!initialized} onChange={e=>{setLegacy(e.target.checked);setPage(1);setAllHistory(false);setBatchMode(false);setFiles([]);}}/> Usar agrupamento GLPI original (relatórios legados)</label>
+      <label className="flex gap-2 items-center text-sm"><input type="checkbox" checked={legacy} disabled={busy||!initialized} onChange={e=>{setLegacy(e.target.checked);setPage(1);setAllHistory(false);setBatchMode(false);setFiles([]);}}/> Usar gerência GLPI por ID (histórico de relatórios antigos)</label>
       <div className="grid md:grid-cols-3 gap-4">
         <label className="space-y-1"><span className="block font-semibold">Competência</span><select className="border rounded p-2 w-full" value={period} disabled={busy||!initialized} onChange={e=>{setPeriod(e.target.value);setPage(1);}}>{periods.map(p=><option key={p}>{p}</option>)}</select></label>
-        {legacy?<label className="space-y-1 md:col-span-2"><span className="block font-semibold">Gerência de lotação (GLPI)</span><select className="border rounded p-2 w-full" value={group} disabled={busy} onChange={e=>{setGroup(Number(e.target.value));setPage(1);}}>{groups.map(g=><option key={g.id} value={g.id}>{decodeGlpiLabel(g.name)} ({g.count})</option>)}</select></label>:<>
+        {legacy?<label className="space-y-1 md:col-span-2"><span className="block font-semibold">Gerência de lotação (GLPI — por ID)</span><select className="border rounded p-2 w-full" value={group} disabled={busy} onChange={e=>{setGroup(Number(e.target.value));setPage(1);}}>{groups.map(g=><option key={g.id} value={g.id}>{decodeGlpiLabel(g.name)} ({g.count})</option>)}</select></label>:<>
           <label className="space-y-1"><span className="block font-semibold">Gerência</span><select className="border rounded p-2 w-full" value={management} disabled={busy||!initialized} onChange={e=>{setManagement(e.target.value);setPage(1);setAllHistory(false);}}><option value="">Todas as gerências</option>{managements.map(g=><option key={g} value={g}>{label(g,'')} ({catalog.filter(m=>matches(m.gerencia,g)&&matches(m.localizacao_fisica,building)).length})</option>)}</select></label>
           <label className="space-y-1"><span className="block font-semibold">Localização física / prédio</span><select className="border rounded p-2 w-full" value={building} disabled={busy||!initialized} onChange={e=>{setBuilding(e.target.value);setPage(1);setAllHistory(false);}}><option value="">Todas as localizações</option>{buildings.map(b=><option key={b} value={b}>{label(b,'')} ({catalog.filter(m=>matches(m.localizacao_fisica,b)&&matches(m.gerencia,management)).length})</option>)}</select></label>
         </>}

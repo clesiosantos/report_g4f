@@ -32,10 +32,16 @@ try {
             p.chavecolaboradorfield AS chave,
             pr.name AS profile_name,
             pu.profiles_id AS profile_id,
-            en.name AS entidade_name
+            en.name AS entidade_name,
+            COALESCE(TRIM(g.name), '') AS gerencia,
+            COALESCE(NULLIF(TRIM(loc.completename), ''), TRIM(loc.name), '') AS localizacao_fisica
         FROM glpi_users u
         LEFT JOIN glpi_useremails e ON (e.users_id = u.id AND e.is_default = 1)
-        LEFT JOIN glpi_plugin_fields_useragrupamentos p ON (p.items_id = u.id AND p.itemtype = 'User')
+        LEFT JOIN glpi_plugin_fields_useragrupamentos p ON p.id = (
+            SELECT MAX(a.id) FROM glpi_plugin_fields_useragrupamentos a
+            WHERE a.items_id = u.id AND a.itemtype = 'User')
+        LEFT JOIN glpi_plugin_fields_gerencialotaofielddropdowns g ON g.id = p.plugin_fields_gerencialotaofielddropdowns_id AND g.id > 0
+        LEFT JOIN glpi_locations loc ON loc.id = u.locations_id AND loc.id > 0
         LEFT JOIN glpi_profiles_users pu ON (pu.users_id = u.id)
         LEFT JOIN glpi_profiles pr ON (pr.id = pu.profiles_id)
         LEFT JOIN glpi_entities en ON (en.id = pu.entities_id)
@@ -61,16 +67,14 @@ try {
         exit;
     }
 
-    $gerencia = 'Não informada';
     $lider = '';
     $preposto = '';
     
     try {
-        $stmtMg = $pdo->prepare("SELECT fc_manager_users(?) as gerencia, fc_leader_prepost(?, 1) as lider, fc_leader_prepost(?, 2) as preposto");
-        $stmtMg->execute([$userData['id'], $userData['id'], $userData['id']]);
+        $stmtMg = $pdo->prepare("SELECT fc_leader_prepost(?, 1) as lider, fc_leader_prepost(?, 2) as preposto");
+        $stmtMg->execute([$userData['id'], $userData['id']]);
         $mgData = $stmtMg->fetch();
         if ($mgData) {
-            $gerencia = $mgData['gerencia'] ?? $gerencia;
             $lider = $mgData['lider'] ?? '';
             $preposto = $mgData['preposto'] ?? '';
         }
@@ -86,7 +90,8 @@ try {
         'username' => $userData['login_user'],
         'chave' => $getVal($userData['chave'], $userData['login_user']),
         'email' => $getVal($userData['email'], 'N/A'),
-        'gerencia' => $getVal($gerencia, 'Não informada'),
+        'gerencia' => $userData['gerencia'],
+        'localizacao_fisica' => $userData['localizacao_fisica'],
         'profile' => $getVal($userData['profile_name'], 'Posto de Trabalho'),
         'profile_id' => (int)$userData['profile_id'],
         'entidade' => $getVal($userData['entidade_name'], 'G4F - SEDE'),

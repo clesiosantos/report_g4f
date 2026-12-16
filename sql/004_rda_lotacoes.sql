@@ -1,9 +1,6 @@
--- Cadastro exclusivamente do RDA; nao modifica usuarios, gerencias ou chamados GLPI.
+-- Revisada: a fonte de verdade e exclusivamente o cadastro de usuarios do GLPI.
+-- Executar mesmo se a versao anterior desta migracao tiver sido aplicada.
 USE glpi_tec;
-CREATE TABLE IF NOT EXISTS rda_lotacoes (
-    users_id INT UNSIGNED NOT NULL PRIMARY KEY,
-    gerencia VARCHAR(255) NOT NULL,
-    localizacao_fisica VARCHAR(255) NOT NULL,
-    atualizado_em TIMESTAMP NOT NULL DEFAULT CURRENT_TIMESTAMP ON UPDATE CURRENT_TIMESTAMP
-) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_0900_ai_ci;
-GRANT SELECT ON glpi_tec.rda_lotacoes TO 'report_tec'@'192.168.0.239';
+GRANT SELECT ON glpi_tec.glpi_locations TO 'report_tec'@'192.168.0.239';
+-- A gerencia nativa ja tem GRANT SELECT na migracao 003.
+-- Nenhuma tabela de lotacao do RDA e criada. Nao remover dados antigos sem backup.

@@ -44,8 +44,11 @@ try {
             $allHistory = $filtered && ($_GET['history_all'] ?? '') === '1';
             $exact = $filtered && !$allHistory && $scope !== 'ALL';
             $where = $allHistory ? '1=1' : ($exact ? 'escopo = ?' : "escopo NOT LIKE 'RDA:%'");
-            $stmt = $pdo->prepare("SELECT codigo, emitido_em_utc, id FROM rda_consolidados WHERE gerencia_id=? AND competencia=? AND $where ORDER BY id DESC LIMIT 21 OFFSET $offset");
-            $stmt->execute($exact ? [$group,$period,$scope] : [$group,$period]);
+            // Historico de todos os filtros inclui tambem gerencias GLPI antigas por ID,
+            // mesmo quando todos os colaboradores foram transferidos para novos cadastros.
+            $groupFilter = $allHistory ? '' : 'gerencia_id=? AND ';
+            $stmt = $pdo->prepare("SELECT codigo, emitido_em_utc, id FROM rda_consolidados WHERE $groupFilter competencia=? AND $where ORDER BY id DESC LIMIT 21 OFFSET $offset");
+            $stmt->execute($allHistory ? [$period] : ($exact ? [$group,$period,$scope] : [$group,$period]));
             $rows=$stmt->fetchAll();
             $items=[];
             foreach (array_slice($rows,0,20) as $row) {
@@ -65,6 +68,13 @@ try {
         } else {
             $rows = rda_group_members($pdo, $actor);
             $groups=[];
+            // A lista vem do dropdown nativo e inclui gerencias atualmente sem pessoas,
+            // para que os seus consolidados antigos continuem consultaveis.
+            $registered=$pdo->query('SELECT id,name FROM glpi_plugin_fields_gerencialotaofielddropdowns WHERE id > 0 ORDER BY name,id')->fetchAll();
+            foreach($registered as $g) {
+                $id=(int)$g['id'];
+                $groups[$id]=['id'=>$id,'name'=>$g['name'],'count'=>0];
+            }
             foreach($rows as $r) {
                 $id=(int)$r['group_id'];
                 if(!isset($groups[$id])) $groups[$id]=['id'=>$id,'name'=>$r['group_name'],'count'=>0];
