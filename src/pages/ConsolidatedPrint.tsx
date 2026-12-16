@@ -4,6 +4,8 @@ import { Link, useLocation } from 'react-router-dom';
 import { glpiService, RDAGroupRecord, RDARecord } from '@/lib/glpi';
 import { RDADocument, RDAPrintStyle } from '@/components/RDADocument';
 import { useAuth } from '@/contexts/AuthContext';
+import { consolidatedFileName, prepareGroupPdf, savePdf } from '@/lib/rdaPdf';
+import { Download } from 'lucide-react';
 
 export default function ConsolidatedPrint(){
   const {user}=useAuth();
@@ -38,9 +40,7 @@ export default function ConsolidatedPrint(){
   useEffect(()=>{
     if(!batch)return;
     const previous=document.title;
-    const s=batch.snapshot;
-    const slug=(value:string)=>decodeGlpiLabel(value).normalize('NFD').replace(/[\u0300-\u036f]/g,'').replace(/[^a-zA-Z0-9_-]+/g,'_').replace(/^_+|_+$/g,'');
-    document.title='RDA_'+slug(s.period)+'_'+slug(s.group_name)+(s.building_name?'_'+slug(s.building_name):'')+(s.scope.startsWith('RDA:')?'_F'+s.scope.slice(4,16):'_G'+s.group_id)+'_V'+batch.revision;
+    document.title=consolidatedFileName(batch).replace(/\.pdf$/,'');
     return()=>{document.title=previous;};
   },[batch]);
   if(!allowed)return <main className="p-8">Perfil não autorizado. <Link to="/dashboard">Voltar</Link></main>;
@@ -50,6 +50,16 @@ export default function ConsolidatedPrint(){
   const general=s.group_id===0 && (!filtered || (!s.management_filter && !s.building_filter));
   const total=s.items.reduce((n,i)=>n+i.ticket_count,0);
   const withTickets=s.items.filter(i=>i.ticket_count>0).length;
+  const requestDownload=async()=>{
+    if(printing)return;
+    setPrinting(true);setPrintError('');
+    try{
+      const pdf=await prepareGroupPdf(batch,records);
+      await glpiService.registerGroupReprint(code);
+      savePdf(pdf);
+    }catch(e){setPrintError(e instanceof Error?e.message:'Falha no download.');}
+    finally{setPrinting(false);}
+  };
   const requestPrint=async()=>{
     if(printing)return;
     setPrinting(true);setPrintError('');
@@ -87,7 +97,7 @@ export default function ConsolidatedPrint(){
     </section>
     {records.map(r=><section className="rda-new-page mt-8 print:mt-0" key={r.snapshot.code}><RDADocument record={r}/></section>)}
     {printError&&<p role="alert" className="no-print text-red-700">{printError}</p>}
-    <div className="no-print fixed bottom-4 left-0 right-0 flex justify-center gap-4"><Link className="bg-white border rounded px-4 py-3" to="/consolidado">Voltar</Link><button disabled={printing} onClick={requestPrint} className="bg-blue-700 text-white rounded px-4 py-3">{printing?'Registrando...':'Imprimir / salvar PDF consolidado'}</button></div>
+    <div className="no-print fixed bottom-4 left-0 right-0 flex justify-center gap-4"><Link className="bg-white border rounded px-4 py-3" to="/consolidado">Voltar</Link><button disabled={printing} onClick={requestPrint} className="bg-blue-700 text-white rounded px-4 py-3">{printing?'Processando...':'Imprimir / salvar PDF consolidado'}</button><button disabled={printing} onClick={requestDownload} className="bg-blue-700 text-white rounded px-4 py-3 flex items-center gap-2"><Download className="h-4 w-4"/>{printing?'Processando...':'Baixar PDF'}</button></div>
   </main>;
 }
 
